@@ -281,29 +281,6 @@ namespace Kfitsa
             gateDoor.enabled = gateTop.enabled = !grid.HasBoss;
         }
 
-        void BuildSky()
-        {
-            for (int i = 0; i < 7; i++)
-                sky.Add(Art.Spawn("Sky", root, Art.Tile("bg_" + Def.sky), -100));
-        }
-
-        void BuildRoomBackdrop()
-        {
-            if (grid.RoomStart < 0) return;
-            for (int c = grid.RoomStart; c < grid.W; c += 3)
-                for (int r = 0; r < grid.RoomH + 3; r += 3)
-                {
-                    var s = Art.Spawn("Room", root, Art.Tile("bg_room"), -50);
-                    s.transform.position = new Vector3(c, r, 0);
-                    s.transform.localScale = new Vector3(3f * Art.PPU / 256f, 3f * Art.PPU / 256f, 1);
-                }
-            // A room narrower than a wide phone screen: the wall simply continues past the edge
-            int extra = Mathf.CeilToInt(2 * HalfW - (grid.W - grid.RoomStart));
-            for (int c = 0; c < extra; c++)
-                for (int r = 0; r < grid.RoomH; r++)
-                    Art.Spawn("RoomWall", root, Art.Tile("t_stone_block_center"), -40).transform.position = new Vector3(grid.W + c, r, 0);
-        }
-
         void SetCamBounds()
         {
             float half = HalfW;
@@ -1042,10 +1019,7 @@ namespace Kfitsa
             float wobble = shake > 0 ? Mathf.Sin(simT * 70) * .1f * shake / .3f : 0;
             cam.transform.position = new Vector3(camX, camY + wobble, -10);
 
-            // The sky drifts at a quarter of the camera speed and wraps
-            const float w = 15f;
-            float baseX = camX - HalfW - Mathf.Repeat((camX - HalfW) * .75f, w) - .01f;
-            for (int i = 0; i < sky.Count; i++) sky[i].transform.position = new Vector3(baseX + i * w, camY - HalfH, 0);
+            DrawSky(dt);
 
             DrawHero(dt);
             DrawRide(dt);

@@ -34,6 +34,17 @@ namespace Kfitsa
             return Get(n, new Vector2(.5f, form == 's' ? .0435f : .0286f), n);
         }
 
+        /// v2.10: a UI piece that stretches by its middle and keeps its corners (border: left, bottom, right, top in pixels).
+        public static Sprite Sliced(string name, Vector4 border)
+        {
+            string key = name + "#9";
+            if (cache.TryGetValue(key, out var s)) return s;
+            var t = Resources.Load<Texture2D>("Art/" + name);
+            if (t == null) { Debug.LogError("Missing art: " + name); t = Texture2D.whiteTexture; }
+            s = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect, border); s.name = name;
+            return cache[key] = s;
+        }
+
         public static SpriteRenderer Spawn(string name, Transform parent, Sprite s, int order)
         {
             var o = new GameObject(name);

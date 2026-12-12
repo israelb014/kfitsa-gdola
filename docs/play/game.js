@@ -52,6 +52,7 @@ class Game {
     const g = this.grid = Grid.parse(this.levelTexts[this.Def.file]);
     this.world = World.Fresh();
     this.buildTiles();
+    this.buildAmbient();
     const hero = this.hero = new Player({ grid: g, x: g.Start.x, y: g.Start.y });
     this.ride = -1;
     this.ApplyPower(this.run.power);
@@ -115,6 +116,48 @@ class Game {
     Sound.Music(this.Def.music);
     if (keepCheckpoint && this.app.save.helper && this.NeedsHelp()) this.PlaceHelpBox();
     this.paused = false; this.acc = 0;
+  }
+
+  // ---- v2.10: a few quiet particles per sky; drawing only, with their own random numbers ----
+  buildAmbient() {
+    let seed = 7; const R = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };
+    const kinds = { hills: 'pollen', trees: 'light', desert: 'sand', dusk: 'sand', night: 'stars', ember: 'ember', snow: 'snow', sea: 'bubbles', mine: 'dust', clouds: 'light' };
+    const kind = this.grid.Storm ? null : kinds[this.Def.sky];       // the sand storm of 2-1 stays exactly as it was
+    this.motes = []; this.moteKind = kind;
+    if (!kind) return;
+    const count = { stars: 26, snow: 46, pollen: 18, light: 16, sand: 26, ember: 26, bubbles: 18 }[kind] || 18;
+    this.moteArt = { stars: 'fx_star', snow: 'fx_flake', bubbles: 'fx_bubble', ember: 'fx_ember', sand: 'fx_sand', dust: 'fx_dust' }[kind] || 'fx_mote';
+    for (let i = 0; i < count; i++) {
+      const m = { x: R(0, 1), y: R(0, 1), vx: 0, vy: 0, size: .25, alpha: .5, phase: R(0, 6.3) };
+      switch (kind) {
+        case 'stars': m.y = R(.45, .98); m.size = R(.25, .5); m.alpha = .9; break;
+        case 'snow': m.vx = R(-.012, .004); m.vy = R(-.05, -.03); m.size = R(.18, .38); m.alpha = .85; break;
+        case 'pollen': m.vx = R(.004, .012); m.vy = R(-.004, .006); m.size = R(.18, .3); m.alpha = .55; break;
+        case 'light': m.vx = R(-.004, .004); m.vy = R(.006, .014); m.size = R(.3, .55); m.alpha = .45; break;
+        case 'sand': m.vx = R(-.05, -.025); m.vy = R(-.006, .004); m.size = R(.12, .22); m.alpha = .6; break;
+        case 'ember': m.vx = R(-.006, .01); m.vy = R(.025, .05); m.size = R(.15, .3); m.alpha = .85; break;
+        case 'bubbles': m.vx = R(-.003, .003); m.vy = R(.03, .055); m.size = R(.2, .42); m.alpha = .6; break;
+        default: m.vx = R(-.006, .006); m.vy = R(-.004, .004); m.size = R(.15, .3); m.alpha = .4;
+      }
+      this.motes.push(m);
+    }
+  }
+
+  drawAmbient(dt) {
+    if (!this.motes || !this.motes.length) return;
+    const k = this.moteKind, t = performance.now() / 1000, W = 2 * this.HalfW, H = 2 * HalfH;
+    const drift = this.camX * .25 / W, lift = this.camY * .15 / H;
+    for (const m of this.motes) {
+      if (!this.paused) { m.x += m.vx * dt; m.y += m.vy * dt; }
+      const wob = k === 'snow' || k === 'bubbles' || k === 'light' ? Math.sin(t * 1.3 + m.phase) * .006 : 0;
+      const x = M.rep(m.x - drift + wob, 1); let y = M.rep(m.y - lift, 1);
+      if (k === 'stars') y = m.y;
+      let a = m.alpha;
+      if (k === 'stars') a *= .35 + .65 * (.5 + .5 * Math.sin(t * 2.2 + m.phase * 3));
+      else a *= Math.max(0, Math.min(1, Math.min(y, 1 - y) * 8));
+      if (k === 'pollen' || k === 'light') a *= .6 + .4 * Math.sin(t * 1.7 + m.phase);
+      View.center(this.moteArt, this.camX - this.HalfW + x * W, this.camY - HalfH + y * H, { scale: m.size, alpha: a });
+    }
   }
 
   Unload() {
@@ -971,15 +1014,20 @@ class Game {
     // sky
     const sk = this.storm ? Math.round(this.storm.skyK * 10) / 10 : 0;
     const skyTint = sk <= 0.01 ? null : sk < .8 ? mixColor([255, 255, 255], [255, 199, 133], sk / .8) : mixColor([255, 199, 133], [230, 140, 76], (sk - .8) / .2);
+    // v2.10: the painted sky fills the screen height (with a margin for the shake) and wraps every picture width
     add(-100, () => {
-      const w = 15, baseX = this.camX - this.HalfW - M.rep((this.camX - this.HalfW) * .75, w) - .01;
+      const im = Art.get('bg_' + this.Def.sky); if (!im || !im.width) return;
+      const SM = .25, sc = (2 * HalfH + 2 * SM) / (im.height / PPU), w = im.width / PPU * sc;
+      const baseX = this.camX - this.HalfW - M.rep((this.camX - this.HalfW) * .75, w) - .01;
       for (let i = 0; i < Math.ceil(2 * this.HalfW / w) + 2; i++)
-        View.tile('bg_' + this.Def.sky, baseX + i * w, this.camY - HalfH, skyTint ? { tint: skyTint } : null);
+        View.tile('bg_' + this.Def.sky, baseX + i * w, this.camY - HalfH - SM, skyTint ? { tint: skyTint, scale: sc } : { scale: sc });
     });
-    // room backdrop
+    add(-95, () => this.drawAmbient(dt));
+    // room backdrop: the painted room, as tall as the room, repeated along it
     if (g.RoomStart >= 0 && this.camX + this.HalfW > g.RoomStart) add(-50, () => {
-      const sc = 3 * PPU / 256;
-      for (let c = g.RoomStart; c < g.W; c += 3) for (let r = 0; r < g.RoomH + 3; r += 3) View.tile('bg_room', c, r, { scale: sc });
+      const im = Art.get('bg_room'); if (!im || !im.width) return;
+      const h = Math.max(2 * HalfH, g.RoomH + 3), sc = h / (im.height / PPU), w = im.width / PPU * sc;
+      for (let x = g.RoomStart; x < g.W + Math.ceil(2 * this.HalfW) + 1; x += w - .02) View.tile('bg_room', x, 0, { scale: sc });
       for (let c = g.W; c < g.W + Math.ceil(2 * this.HalfW) + 1; c++) for (let r = 0; r < g.RoomH; r++) View.tile('t_stone_block_center', c, r);
     });
     // tiles

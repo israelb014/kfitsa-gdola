@@ -68,6 +68,10 @@ namespace Kfitsa
         readonly List<(Image dot, float at)> mapDots = new List<(Image, float)>();
         readonly List<(Image icon, Image glow, int level)> mapNodes = new List<(Image, Image, int)>();
         readonly List<float> mapPop = new List<float>();
+        // v2.10: the painted stops stand a little higher than the old blocks, so the hero's feet meet their top
+        static readonly Vector2 NodeLift = new Vector2(0, 14), NodeSize = new Vector2(138, 115);
+        readonly List<Image> mapFlags = new List<Image>(), mapSigns = new List<Image>();
+        Image infoBoard;
 
         // ---- v2.8: bonus stops, above the path between their level and the next ----
         readonly List<(Image icon, Image glow, int level)> bonusNodes = new List<(Image, Image, int)>();
@@ -90,18 +94,19 @@ namespace Kfitsa
                 // A short dotted trail up from the path
                 for (int k = 1; k <= 3; k++)
                 {
-                    var dot = hud.Picture("hud_coin", new Vector2(.5f, .5f), Vector2.Lerp(Node(p) + new Vector2(0, 60), at, k / 4f), new Vector2(14, 14));
-                    dot.color = BonusOpen(b) ? Color.white : new Color(.3f, .3f, .35f, .8f); screenObjects.Add(dot.gameObject);
+                    var dot = hud.Picture("ui_path_dot", new Vector2(.5f, .5f), Vector2.Lerp(Node(p) + new Vector2(0, 60), at, k / 4f), new Vector2(26, 18));
+                    dot.color = BonusOpen(b) ? Color.white : new Color(.45f, .45f, .5f, .8f); screenObjects.Add(dot.gameObject);
                 }
-                var glow = hud.Picture("bubble", new Vector2(.5f, .5f), at, new Vector2(120, 120)); screenObjects.Add(glow.gameObject);
-                var icon = hud.Picture(!BonusOpen(b) ? "lock_yellow" : save.best[b] > 0 ? "block_empty" : "block_strong_coin", new Vector2(.5f, .5f), at, new Vector2(76, 76));
+                var glow = hud.Picture("ui_select_ring", new Vector2(.5f, .5f), at, new Vector2(130, 130)); screenObjects.Add(glow.gameObject);
+                // v2.10: a small stone stop, with the level's own sign on it
+                var stone = hud.Picture(BonusOpen(b) ? "ui_node" : "ui_node_locked", new Vector2(.5f, .5f), at + new Vector2(0, -16), new Vector2(104, 86)); screenObjects.Add(stone.gameObject);
+                var icon = hud.Picture(!BonusOpen(b) ? "ui_lock" : save.best[b] > 0 ? "block_empty" : "block_strong_coin", new Vector2(.5f, .5f), at + new Vector2(0, 14), BonusOpen(b) ? new Vector2(52, 52) : new Vector2(34, 44));
                 screenObjects.Add(icon.gameObject);
                 bonusNodes.Add((icon, glow, b));
                 if (!BonusOpen(b)) continue;
                 for (int k = 0; k < 3; k++)
                 {
-                    var star = hud.Picture("star", new Vector2(.5f, .5f), at + new Vector2(56, 24 - k * 26), new Vector2(26, 26));
-                    star.color = (save.stars[b] >> k & 1) != 0 ? Color.white : new Color(.12f, .14f, .22f, .75f);
+                    var star = hud.Picture((save.stars[b] >> k & 1) != 0 ? "ui_star" : "ui_star_empty", new Vector2(.5f, .5f), at + new Vector2(62, 30 - k * 28), new Vector2(30, 30));
                     screenObjects.Add(star.gameObject);
                 }
             }
@@ -147,10 +152,10 @@ namespace Kfitsa
             ClearScreen();
             hud.Show(false); screen = Screen.Map;
             Sound.Music("m_map");
-            Backdrop(.1f);
+            Backdrop(.0f, "bg_hills");
             SetPage();
             BuildPath();
-            mapDots.Clear(); mapNodes.Clear(); mapPop.Clear();
+            mapDots.Clear(); mapNodes.Clear(); mapPop.Clear(); mapFlags.Clear(); mapSigns.Clear();
             int last = MapLast;
             // Coming back from a finished level: the hero starts there, and the new part of the path draws itself
             bool walkOn = mapFrom >= pageFirst && mapFrom < mapCursor;
@@ -160,45 +165,69 @@ namespace Kfitsa
             mapFrom = -1; mapEnter = false;
 
             RefreshHolidays();
-            Line(HolidayPage ? "שלבי החגים" : HiddenPage ? "ארץ הצבעים" : "מפת המסע", 72, 430);
-            // Each world gets its own patch of sky behind its stops
-            for (int w = 1; w <= 9; w++)
+            // Each world gets its own patch of sky behind its stops; neighbours meet halfway between their stops and blend
+            // into each other. The first world reaches the right edge of the screen and the last one the left.
+            var canvas = CanvasSize; const float Blend = 140;
+            for (int at = pageFirst; at <= pageEnd; at++)
             {
-                int a = System.Array.FindIndex(Levels.All, d => d.world == w), b = System.Array.FindLastIndex(Levels.All, d => d.world == w);
-                if (a < pageFirst || a > pageEnd) continue;
-                int end = pageEnd;     // neighbouring worlds meet halfway between their stops
-                float x0 = a == pageFirst ? Node(a).x + 120 : (Node(a - 1).x + Node(a).x) / 2, x1 = b == end ? Node(b).x - 120 : (Node(b).x + Node(b + 1).x) / 2;
-                var patch = hud.Picture("bg_" + Levels.All[a].sky, new Vector2(.5f, .5f), new Vector2((x0 + x1) / 2, 60), new Vector2(x0 - x1, 560));
-                patch.preserveAspect = false; patch.color = new Color(1, 1, 1, .5f);
-                screenObjects.Add(patch.gameObject);
-                var name = hud.Label(40, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2((x0 + x1) / 2, 335), new Vector2(x0 - x1, 60));
-                name.text = Rtl.V(Levels.All[a].hidden ? "עולם נסתר" : "עולם " + w); name.color = new Color(1, .95f, .75f);
+                int w = Levels.All[at].world;
+                if (at > pageFirst && Levels.All[at - 1].world == w) continue;
+                int a = at, b = System.Array.FindLastIndex(Levels.All, d => d.world == w);
+                int end = pageEnd;
+                bool first = a == pageFirst, final = b == end;
+                float x0 = first ? canvas.x / 2 : (Node(a - 1).x + Node(a).x) / 2 + Blend / 2, x1 = final ? -canvas.x / 2 : (Node(b).x + Node(b + 1).x) / 2 - Blend / 2;
+                var o = new GameObject("Patch", typeof(FadeImage)); o.transform.SetParent(hud.Canvas, false);
+                var patch = o.GetComponent<FadeImage>(); patch.raycastTarget = false;
+                patch.texture = Resources.Load<Texture2D>("Art/bg_" + Levels.All[a].sky);
+                patch.fadeRight = first ? 0 : Blend;        // drawn over the world before it, fading in across the meeting
+                var box = new Vector2(x0 - x1, canvas.y);
+                var pr = patch.rectTransform; pr.anchorMin = pr.anchorMax = new Vector2(.5f, .5f); pr.anchoredPosition = new Vector2((x0 + x1) / 2, 0); pr.sizeDelta = box;
+                patch.Cover(box, .5f);
+                screenObjects.Add(o);
+                if (Levels.All[a].Holiday) continue;     // each holiday is a world of one stop, named under it
+                float mid = (x0 + x1) / 2 + (first ? -60 : final ? 60 : 0) + (first ? 0 : Blend / 4);
+                var tag = Look.Piece("ui_banner", hud.Canvas, new Vector2(.5f, .5f), new Vector2(mid, 330), new Vector2(300, 84));
+                screenObjects.Add(tag.gameObject);
+                var name = hud.Label(40, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(mid, 334), new Vector2(x0 - x1, 60));
+                name.text = Rtl.V(Levels.All[a].hidden ? "עולם נסתר" : "עולם " + w); name.color = Color.white;
+                tag.rectTransform.sizeDelta = new Vector2(name.preferredWidth + 170, 84);
                 screenObjects.Add(name.gameObject);
             }
+            // The page's name on the ribbon, at the top
+            var ribbonText = HolidayPage ? "שלבי החגים" : HiddenPage ? "ארץ הצבעים" : "מפת המסע";
+            var rib = Look.Piece("ui_banner", hud.Canvas, new Vector2(.5f, .5f), new Vector2(0, 432), new Vector2(560, 140)); screenObjects.Add(rib.gameObject);
+            var title = Line(ribbonText, 68, 440);
+            title.GetComponent<Outline>().effectDistance = new Vector2(4, -4);
+            rib.rectTransform.sizeDelta = new Vector2(title.preferredWidth + 280, 140);
             // Dots along the path, spaced evenly, leaving room around each stop
             for (float d = 0; d <= pathLen[pathLen.Count - 1]; d += 30)
             {
                 bool nearStop = false;
                 for (int i = pageFirst; i <= pageEnd; i++) nearStop |= Mathf.Abs(d - nodeAt[i]) < 58;
                 if (nearStop) continue;
-                var dot = hud.Picture("hud_coin", new Vector2(.5f, .5f), PathPoint(d), new Vector2(18, 18));
+                var dot = hud.Picture("ui_path_dot", new Vector2(.5f, .5f), PathPoint(d) + new Vector2(0, -4), new Vector2(30, 21));
                 screenObjects.Add(dot.gameObject);
                 mapDots.Add((dot, d));
             }
             for (int i = pageFirst; i <= pageEnd; i++)
             {
-                var glow = hud.Picture("bubble", new Vector2(.5f, .5f), Node(i), new Vector2(150, 150));
+                var glow = hud.Picture("ui_select_ring", new Vector2(.5f, .5f), Node(i) + NodeLift, new Vector2(176, 176));
                 screenObjects.Add(glow.gameObject);
-                var n = hud.Picture("lock_yellow", new Vector2(.5f, .5f), Node(i), new Vector2(100, 100));
+                var n = hud.Picture("ui_node_locked", new Vector2(.5f, .5f), Node(i) + NodeLift, NodeSize);
                 screenObjects.Add(n.gameObject);
                 mapNodes.Add((n, glow, i)); mapPop.Add(0);
+                // On top of the stone: the flag of a finished level, or the holiday's picture
+                var flag = hud.Picture("ui_flag", new Vector2(.5f, .5f), Node(i) + NodeLift + new Vector2(-50, 52), new Vector2(50, 54));
+                screenObjects.Add(flag.gameObject); flag.enabled = false; mapFlags.Add(flag);
+                var sign = Levels.All[i].Holiday ? hud.Picture(Holidays.All[Levels.All[i].holiday].icon, new Vector2(.5f, .5f), Node(i) + NodeLift + new Vector2(0, 34), new Vector2(62, 62)) : null;
+                if (sign != null) { screenObjects.Add(sign.gameObject); sign.enabled = false; }
+                mapSigns.Add(sign);
                 var t = hud.Label(40, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), Node(i) + new Vector2(0, -92), new Vector2(240, 60));
                 t.text = Rtl.V(Levels.All[i].Code); screenObjects.Add(t.gameObject);
                 if (i > last) continue;
                 for (int k = 0; k < 3; k++)
                 {
-                    var star = hud.Picture("star", new Vector2(.5f, .5f), Node(i) + new Vector2((k - 1) * 40, -142), new Vector2(40, 40));
-                    star.color = (save.stars[i] >> k & 1) != 0 ? Color.white : new Color(.12f, .14f, .22f, .75f);
+                    var star = hud.Picture((save.stars[i] >> k & 1) != 0 ? "ui_star" : "ui_star_empty", new Vector2(.5f, .5f), Node(i) + new Vector2((k - 1) * 42, -140 + (k == 1 ? -6 : 0)), new Vector2(42, 42));
                     screenObjects.Add(star.gameObject);
                 }
                 int total = SecretTotal(i), got = Mathf.Min(total, Bits(save.found[i]));
@@ -213,33 +242,33 @@ namespace Kfitsa
             BuildBonusStops();
             (mapHero, mapHat) = HeroPicture('s', "stand", Vector2.zero, new Vector2(100, 120));
             if (newOutfit != null) { Line(newOutfit, 40, -245, new Color(1, .86f, .3f)); newOutfit = null; }
+            // The information about the chosen stop, on the board
+            infoBoard = Look.Piece("ui_panel", hud.Canvas, new Vector2(.5f, .5f), new Vector2(0, -357), new Vector2(1100, 196));
+            infoBoard.color = Look.BoardTint; screenObjects.Add(infoBoard.gameObject);
             mapInfo = Line("", 52, -300);
             mapMissing = Line("", 38, -362);
             mapStats = Line("", 36, -414);
             // The time trial button: a dark box at the left, live for finished levels that are not bosses
-            trialBox = hud.Picture("star", new Vector2(.5f, .5f), new Vector2(-760, -330), new Vector2(330, 110));
-            trialBox.sprite = null; trialBox.preserveAspect = false; trialBox.raycastTarget = false;
+            trialBox = Look.Piece("ui_button_blue", hud.Canvas, new Vector2(.5f, .5f), new Vector2(-760, -330), new Vector2(330, 110));
             screenObjects.Add(trialBox.gameObject);
             trialText = hud.Label(30, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), Vector2.zero, new Vector2(320, 100), trialBox.transform, new Vector2(.5f, .5f));
             BuildHolidayBox();
             // v2.6: the coin shop, at the top left
-            shopBox = hud.Picture("star", new Vector2(.5f, .5f), new Vector2(-760, 420), new Vector2(330, 110));
-            shopBox.sprite = null; shopBox.preserveAspect = false; shopBox.raycastTarget = false; shopBox.color = new Color(.36f, .24f, .06f, .85f);
+            shopBox = Look.Piece("ui_button_orange", hud.Canvas, new Vector2(.5f, .5f), new Vector2(-760, 420), new Vector2(330, 110));
             screenObjects.Add(shopBox.gameObject);
             var st = hud.Label(30, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(0, 0), new Vector2(320, 100), shopBox.transform, new Vector2(.5f, .5f));
-            st.text = Rtl.V("חנות" + (TouchUi.Available ? "" : "  (B)") + "\nמטבעות: " + save.wallet); st.color = new Color(1, .9f, .5f);
+            st.text = Rtl.V("חנות" + (TouchUi.Available ? "" : "  (B)") + "\nמטבעות: " + save.wallet); st.color = Color.white;
+            var sc = hud.Picture("ui_coin", new Vector2(.5f, .5f), new Vector2(-122, 0), new Vector2(54, 54), shopBox.transform); sc.transform.SetAsFirstSibling();
             // The way between the pages: shown once the last boss of the first page is beaten
             pageBox = null;
             if (!HolidayPage && (HiddenPage || MainCount < Levels.StoryCount && save.unlocked >= MainCount))
             {
-                pageBox = hud.Picture("star", new Vector2(.5f, .5f), new Vector2(760, -330), new Vector2(330, 110));
-                pageBox.sprite = null; pageBox.preserveAspect = false; pageBox.raycastTarget = false;
                 bool can = HiddenPage || HiddenOpen;
-                pageBox.color = can ? new Color(.28f, .12f, .36f, .85f) : new Color(.1f, .12f, .18f, .45f);
+                pageBox = Look.Piece(can ? "ui_button_green" : "ui_button_grey", hud.Canvas, new Vector2(.5f, .5f), new Vector2(760, -330), new Vector2(330, 110));
                 screenObjects.Add(pageBox.gameObject);
                 var pt = hud.Label(30, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), Vector2.zero, new Vector2(320, 100), pageBox.transform, new Vector2(.5f, .5f));
                 pt.text = Rtl.V(HiddenPage ? "חזרה למפת המסע" : HiddenOpen ? "לארץ הצבעים!" : $"עולם נסתר\nחסרים {MainStarsMissing} כוכבים");
-                pt.color = can ? new Color(1, .85f, 1) : new Color(.7f, .72f, .8f);
+                pt.color = can ? Color.white : new Color(.92f, .93f, .96f);
             }
             Line(TouchUi.Available ? "הקשה על שלב בוחרת אותו, הקשה נוספת משחקת    כפתור חזור - תפריט" : "רווח - משחקים    Esc - תפריט", 34, -470, new Color(.9f, .95f, 1));
             PaintMap();
@@ -252,10 +281,10 @@ namespace Kfitsa
             if (trialBox != null)
             {
                 bool open = TrialOpen(mapCursor); int t = save.trialTime[mapCursor];
-                trialBox.color = open ? new Color(.1f, .14f, .26f, .85f) : new Color(.1f, .12f, .18f, .45f);
+                Look.Set(trialBox, open ? "ui_button_blue" : "ui_button_grey", 110);
                 string key = TouchUi.Available ? "" : "  (T)";
                 trialText.text = Rtl.V("מרוץ נגד השעון" + key + "\n" + (!open ? (d.boss ? "לא בשלב בוס" : d.Bonus ? "לא בשלב בונוס" : "מסיימים את השלב קודם") : t > 0 ? "שיא " + Hud.TimeText(t / 10f) : "עוד אין שיא"));
-                trialText.color = open ? new Color(1, .9f, .45f) : new Color(.7f, .72f, .8f);
+                trialText.color = open ? Color.white : new Color(.92f, .93f, .96f);
             }
             mapInfo.text = Rtl.V($"{d.Code}: {d.name}");
             var miss = new List<string>();
@@ -292,31 +321,38 @@ namespace Kfitsa
             else mapStep = 0;
 
             for (int i = 0; i < mapDots.Count; i++)
-                mapDots[i].dot.color = mapDots[i].at <= mapReveal ? Color.white : new Color(.3f, .3f, .35f, .8f);
+                mapDots[i].dot.color = mapDots[i].at <= mapReveal ? Color.white : new Color(.4f, .4f, .46f, .75f);
             for (int i = 0; i < mapNodes.Count; i++)
             {
                 var (icon, glow, level) = mapNodes[i];
                 bool open2 = level <= MapLast && nodeAt[level] <= mapReveal + 1;
                 bool done = level < save.unlocked;
                 var ld = Levels.All[level];
-                string want = ld.Holiday ? (HolidayOpen(level) ? Holidays.All[ld.holiday].icon : "lock_yellow") : !open2 ? "lock_yellow" : ld.boss ? (ld.terrain == "snow" ? "giant_walk_a" : ld.hidden ? "king_blue_walk_a" : "boss_walk_a") : done ? "block_empty" : "block_coin";
+                bool shut = ld.Holiday ? !HolidayOpen(level) : !open2;
+                string want = shut ? "ui_node_locked" : ld.boss ? "ui_node_boss" : "ui_node";
                 var sprite = Art.Center(want);
                 if (icon.sprite != sprite)
                 {
-                    if (dt > 0 && want != "lock_yellow" && icon.sprite == Art.Center("lock_yellow")) { mapPop[i] = .35f; Sound.Play("magic", .6f); }
+                    if (dt > 0 && want != "ui_node_locked" && icon.sprite == Art.Center("ui_node_locked")) { mapPop[i] = .35f; Sound.Play("magic", .6f); }
                     icon.sprite = sprite;
                 }
                 mapPop[i] = Mathf.Max(0, mapPop[i] - dt);
                 icon.rectTransform.localScale = Vector3.one * (1 + Mathf.Sin(mapPop[i] / .35f * Mathf.PI) * .35f);
-                // The chosen stop glows softly
+                mapFlags[i].enabled = done && open2 && !ld.Holiday;
+                if (mapSigns[i] != null) mapSigns[i].enabled = !shut;
+                // The chosen stop: the ring glows and breathes
                 glow.enabled = level == mapCursor;
-                glow.color = new Color(1, .95f, .6f, .35f + .15f * Mathf.Sin(Time.unscaledTime * 4));
+                float beat = Mathf.Sin(Time.unscaledTime * 4);
+                glow.color = new Color(1, 1, 1, .75f + .25f * beat);
+                glow.rectTransform.localScale = Vector3.one * (1 + .06f * beat);
             }
             if (holidayBadge != null) holidayBadge.rectTransform.localScale = Vector3.one * (1 + .12f * Mathf.Sin(Time.unscaledTime * 5));
             foreach (var (icon, glow, level) in bonusNodes)
             {
                 glow.enabled = level == mapCursor;
-                glow.color = new Color(.8f, .95f, 1, .4f + .15f * Mathf.Sin(Time.unscaledTime * 4));
+                float beat = Mathf.Sin(Time.unscaledTime * 4);
+                glow.color = new Color(1, 1, 1, .75f + .25f * beat);
+                glow.rectTransform.localScale = Vector3.one * (1 + .06f * beat);
             }
 
             // Feet on the path between stops, standing on top of the block at a stop
@@ -405,12 +441,11 @@ namespace Kfitsa
             holidayBox = holidayBadge = null;
             if (Levels.HolidayFirst < 0) return;
             int today = Holidays.Current;
-            holidayBox = hud.Picture("star", new Vector2(.5f, .5f), new Vector2(760, 420), new Vector2(330, 110));
-            holidayBox.sprite = null; holidayBox.preserveAspect = false; holidayBox.raycastTarget = false; holidayBox.color = new Color(.12f, .26f, .4f, .85f);
+            holidayBox = Look.Piece("ui_button_green", hud.Canvas, new Vector2(.5f, .5f), new Vector2(760, 420), new Vector2(330, 110));
             screenObjects.Add(holidayBox.gameObject);
             var t = hud.Label(30, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), Vector2.zero, new Vector2(320, 100), holidayBox.transform, new Vector2(.5f, .5f));
             t.text = Rtl.V(HolidayPage ? "חזרה למפת המסע" : "שלבי החגים" + (TouchUi.Available ? "" : "  (H)") + (today >= 0 ? "\n" + Holidays.All[today].name + " עכשיו!" : ""));
-            t.color = new Color(.85f, .95f, 1);
+            t.color = Color.white;
             if (today < 0 || HolidayPage) return;
             // The badge: the holiday's picture on the corner of the box, pulsing
             holidayBadge = hud.Picture(Holidays.All[today].icon, new Vector2(.5f, .5f), new Vector2(600, 450), new Vector2(84, 84));

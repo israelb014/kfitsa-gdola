@@ -106,7 +106,7 @@ namespace Kfitsa
             };
             Menu("חנות", list, Leave, 230, .35f, true, 410);
             look = HeroPicture('b', "stand", new Vector2(-700, 20), new Vector2(260, 330));
-            var coin = hud.Picture("hud_coin", new Vector2(.5f, .5f), new Vector2(150, 318), new Vector2(54, 54)); screenObjects.Add(coin.gameObject);
+            var coin = hud.Picture("ui_coin", new Vector2(.5f, .5f), new Vector2(150, 318), new Vector2(58, 58)); screenObjects.Add(coin.gameObject);
             wallet = Line("", 46, 318, new Color(1, .86f, .3f));
             wallet.rectTransform.anchoredPosition = new Vector2(-40, 318);
             note = Line("", 40, -330, new Color(1, .95f, .6f));

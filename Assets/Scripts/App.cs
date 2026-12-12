@@ -166,6 +166,7 @@ namespace Kfitsa
             }
             var m = GameInput.Menu();
             var tap = hud.Touch.Tap;
+            AnimateLook(Time.unscaledDeltaTime);
             if (screen == Screen.Map) { if (!mapHold) MapTick(Time.unscaledDeltaTime); if (tap != null) MapTap(tap.Value); MapInput(m); return; }
             if (items == null) return;
             if (dragging && hud.Touch.Finger is Vector2 held) { Drag(held); return; }
@@ -173,7 +174,8 @@ namespace Kfitsa
             if (tap != null && MenuTap(tap.Value)) return;
             if (m.y != 0) { cursor = (cursor - m.y + items.Count) % items.Count; Sound.Play("select", .5f); PaintMenu(); }
             if (m.x != 0 && items[cursor].adjust != null) { items[cursor].adjust(m.x); PaintMenu(); }
-            if (m.ok && items[cursor].ok != null) { Sound.Play("select"); items[cursor].ok(); }
+            if (m.x != 0 && items != null && items[cursor].adjust != null) PressRow(cursor);
+            if (m.ok && items[cursor].ok != null) { Sound.Play("select"); PressRow(cursor); items[cursor].ok(); }
             else if (m.back && backAction != null) { Sound.Play("select"); backAction(); }
         }
 
@@ -198,7 +200,7 @@ namespace Kfitsa
                     if (chip >= 0 && chip < item.chips.Length) { item.pick(chip); PaintMenu(); return true; }
                 }
                 if (item.adjust != null && (item.ok == null || Mathf.Abs(at.x - c.x) > 330 * px)) { item.adjust(at.x < c.x ? -1 : 1); PaintMenu(); return true; }
-                PaintMenu();
+                PaintMenu(); PressRow(i);
                 if (item.ok != null) { Sound.Play("select"); item.ok(); }
                 return true;
             }
@@ -221,14 +223,12 @@ namespace Kfitsa
         {
             hud.Touch.Preview(false); hud.SafeInFront(false); dragging = false;
             foreach (var o in screenObjects) Destroy(o);
-            screenObjects.Clear(); rows.Clear(); items = null; backAction = null; cursor = 0;
+            screenObjects.Clear(); rows.Clear(); items = null; backAction = null; cursor = 0; LookReset();
         }
 
-        void Backdrop(float dim)
+        void Backdrop(float dim, string art = "title_bg")
         {
-            float side = Mathf.Max(1920, hud.Width);
-            var b = hud.Picture("bg_hills", new Vector2(.5f, .5f), Vector2.zero, new Vector2(side, side));
-            screenObjects.Add(b.gameObject);
+            var b = Cover(art);
             b.transform.SetAsFirstSibling();
             var d = hud.Panel(new Color(.08f, .1f, .18f, dim));
             screenObjects.Add(d.gameObject);
@@ -239,24 +239,40 @@ namespace Kfitsa
         {
             var t = hud.Label(size, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(0, y), new Vector2(1800, size * 1.4f));
             t.text = Rtl.V(text); t.color = color ?? Color.white;
+            if (size <= 40) t.GetComponent<Outline>().effectDistance = new Vector2(2.5f, -2.5f);
             screenObjects.Add(t.gameObject);
+            if (board != null) boardItems.Add(t.rectTransform);
             return t;
         }
 
-        void Menu(string title, List<MenuItem> list, Action back, float top = 120, float dim = .35f, bool withBackdrop = true, float? titleY = null)
+        void Menu(string title, List<MenuItem> list, Action back, float top = 120, float dim = .35f, bool withBackdrop = true, float? titleY = null, float? step = null)
         {
             ClearScreen();
             if (withBackdrop) Backdrop(dim); else { var d = hud.Panel(new Color(.05f, .06f, .12f, .7f)); screenObjects.Add(d.gameObject); }
-            Line(title, 92, titleY ?? top + 190);
+            MakeBoard();
             items = list; backAction = back; if (screen != Screen.Paused) screen = Screen.Menu;
             bool touch = TouchUi.Available;
+            float gap = step ?? (touch ? TouchRowStep : 78);
             for (int i = 0; i < list.Count; i++)
             {
-                var row = Line("", touch ? 60 : 54, top - i * (touch ? TouchRowStep : 78));
+                float y = top - i * gap;
+                // v2.10: every row on a painted button
+                var b = Look.Piece("ui_button_blue", hud.Canvas, new Vector2(.5f, .5f), new Vector2(0, y), new Vector2(520, Mathf.Min(gap - 8, touch ? 90 : 72)));
+                screenObjects.Add(b.gameObject); rowButtons.Add(b); boardItems.Add(b.rectTransform);
+                var row = Line("", touch ? 58 : 52, y);
                 rows.Add(row);
-                if (list[i].set != null || list[i].pick != null) { row.rectTransform.anchoredPosition += new Vector2(290, 0); row.fontSize = 46; WideRow(list[i], row.rectTransform.anchoredPosition.y); }
+                if (list[i].set != null || list[i].pick != null) { row.rectTransform.anchoredPosition += new Vector2(290, 0); row.fontSize = 44; WideRow(list[i], row.rectTransform.anchoredPosition.y); }
             }
+            ringA = hud.Picture("ui_select_ring", new Vector2(.5f, .5f), Vector2.zero, new Vector2(90, 90)); screenObjects.Add(ringA.gameObject);
+            ringB = hud.Picture("ui_select_ring", new Vector2(.5f, .5f), Vector2.zero, new Vector2(90, 90)); screenObjects.Add(ringB.gameObject);
+            float ty = titleY ?? top + 190;
+            Ribbon(title, ty);
+            // The board starts just under the ribbon
+            var under = new GameObject("BoardTop", typeof(RectTransform)).GetComponent<RectTransform>();
+            under.SetParent(hud.Canvas, false); under.anchorMin = under.anchorMax = new Vector2(.5f, .5f); under.anchoredPosition = new Vector2(0, ty - 30); under.sizeDelta = new Vector2(600, 10);
+            screenObjects.Add(under.gameObject); boardItems.Add(under);
             PaintMenu();
+            AnimateLook(0);
         }
 
         /// Draws the slider or the colour chips beside the label.
@@ -295,8 +311,8 @@ namespace Kfitsa
             {
                 bool on = i == cursor;
                 string s = items[i].label();
-                rows[i].text = Rtl.V(on ? "< " + s + " >" : s);
-                rows[i].color = on ? new Color(1, .86f, .3f) : Color.white;
+                rows[i].text = Rtl.V(on && items[i].adjust != null ? "< " + s + " >" : s);
+                rows[i].color = on ? new Color(1, .99f, .9f) : Color.white;
                 var m = items[i];
                 if (m.fill != null)
                 {
@@ -307,6 +323,7 @@ namespace Kfitsa
                 if (m.marks != null)
                     for (int c = 0; c < m.marks.Count; c++) m.marks[c].color = c == m.chip() ? Color.white : new Color(.1f, .12f, .2f, .9f);
             }
+            PaintButtons();
         }
 
         static MenuItem Item(string label, Action ok) => new MenuItem { label = () => label, ok = ok };
@@ -329,10 +346,35 @@ namespace Kfitsa
                 Item("יציאה", Application.Quit),
             };
             if (save.unlocked > 0) list.Insert(1, Item("משחק חדש", () => ShowDifficulty(true)));
-            Menu("קפיצה גדולה", list, null, 90, .15f);
-            HeroPicture('b', "cheer1", new Vector2(-640, -60), new Vector2(300, 370));
-            var name = hud.Label(60, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(-640, -285), new Vector2(520, 90));
-            name.text = Rtl.V(HeroName); name.color = new Color(1, .86f, .3f);
+            bool touch = TouchUi.Available;
+            Menu("קפיצה גדולה", list, null, touch ? 196 : 176, .0f, true, null, touch ? 92 : 70);
+            TitleLook();
+        }
+
+        /// v2.10: the painted landscape, the logo in place of the ribbon, and the hero on the hill at the bottom left.
+        void TitleLook()
+        {
+            // The title screen has its own picture, its logo instead of the ribbon, and no dimming
+            foreach (var o in screenObjects)
+            {
+                if (o == null) continue;
+                if (o.name == "ui_banner" || o.name == "Panel") o.SetActive(false);
+                if (o.name == "Label" && o.GetComponent<Text>().fontSize == 84) o.SetActive(false);
+                if (o.name == "BoardTop") o.SetActive(false);
+            }
+            var bg = screenObjects[0].GetComponent<Image>();
+            bg.sprite = Art.Center("title_bg");
+            var s = bg.sprite.rect; var c = CanvasSize; float k = Mathf.Max(c.x / s.width, c.y / s.height);
+            bg.rectTransform.sizeDelta = new Vector2(s.width, s.height) * k;
+            Logo(new Vector2(0, Mathf.Min(392, c.y / 2 - 140)));
+            // The grassy ledge at the bottom left of the picture: about (300, 900) of its 1920x1080
+            var foot = CoverPoint(bg, new Vector2(300, 905));
+            foot.x = Mathf.Max(foot.x, -c.x / 2 + 190);
+            titleHero = HeroPicture('b', "cheer1", foot + new Vector2(0, 170), new Vector2(300, 370));
+            boardItems.Remove(titleHero.hero.rectTransform);
+            var name = hud.Label(56, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), foot + new Vector2(0, -40), new Vector2(520, 90));
+            name.text = Rtl.V(HeroName); name.color = new Color(1, .88f, .35f);
+            name.GetComponent<Outline>().effectDistance = new Vector2(4, -4);
             screenObjects.Add(name.gameObject);
         }
 
@@ -527,6 +569,7 @@ namespace Kfitsa
             var hat = o.GetComponent<Image>(); hat.raycastTarget = false;
             Outfit.Place(hat, h, form, pose);
             screenObjects.Add(h.gameObject);
+            if (board != null && screen != Screen.Map) boardItems.Add(h.rectTransform);
             return (h, hat);
         }
 
@@ -583,6 +626,7 @@ namespace Kfitsa
                 var goal = hud.Label(24, TextAnchor.MiddleRight, new Vector2(.5f, .5f), new Vector2(x + 95, y - 22), new Vector2(340, 40), null, new Vector2(1, .5f));
                 goal.text = Rtl.V(d.goal); goal.color = new Color(.85f, .9f, 1, has ? 1 : .7f);
                 screenObjects.Add(goal.gameObject);
+                boardItems.Add(icon.rectTransform); boardItems.Add(name.rectTransform);
             }
         }
 
@@ -612,10 +656,10 @@ namespace Kfitsa
                 bool isHat = n % 2 == 1; int k = isHat ? (n + 1) / 2 : n / 2;
                 var at = new Vector2(-495 + (n - 1) * 110, -320);
                 var pic = hud.Picture(isHat ? "hat_" + Outfit.Hats[k] : "pants_" + Outfit.Pants[k], new Vector2(.5f, .5f), at, new Vector2(84, 84));
-                screenObjects.Add(pic.gameObject);
+                screenObjects.Add(pic.gameObject); boardItems.Add(pic.rectTransform);
                 if (Outfit.Open(isHat, k, stars)) continue;
                 pic.color = new Color(.2f, .22f, .3f, .8f);
-                var l = hud.Picture("lock_yellow", new Vector2(.5f, .5f), at, new Vector2(44, 44)); screenObjects.Add(l.gameObject);
+                var l = hud.Picture("ui_lock", new Vector2(.5f, .5f), at, new Vector2(40, 50)); screenObjects.Add(l.gameObject);
             }
             // v2.6: the shop's outfits, with a coin on the ones not bought yet
             for (int n = 0; n < Outfit.ShopCount; n++)
@@ -623,10 +667,10 @@ namespace Kfitsa
                 var (isHat, k) = Outfit.ShopItem(n);
                 var at = new Vector2(-385 + n * 110 + (isHat ? 0 : 60), -430);
                 var pic = hud.Picture(isHat ? "hat_" + Outfit.Hats[k] : "pants_" + Outfit.Pants[k], new Vector2(.5f, .5f), at, new Vector2(84, 84));
-                screenObjects.Add(pic.gameObject);
+                screenObjects.Add(pic.gameObject); boardItems.Add(pic.rectTransform);
                 if (Outfit.Open(isHat, k, stars)) continue;
                 pic.color = new Color(.2f, .22f, .3f, .8f);
-                var c = hud.Picture("hud_coin", new Vector2(.5f, .5f), at, new Vector2(44, 44)); screenObjects.Add(c.gameObject);
+                var c = hud.Picture("ui_coin", new Vector2(.5f, .5f), at, new Vector2(44, 44)); screenObjects.Add(c.gameObject);
             }
         }
 
@@ -744,12 +788,12 @@ namespace Kfitsa
             var sr = (RectTransform)stats.transform; sr.anchorMin = Vector2.zero; sr.anchorMax = Vector2.one; sr.offsetMin = sr.offsetMax = Vector2.zero;
             // Right to left: score, coins, lives
             scoreText = Label(46, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(-40, -24), new Vector2(520, 70), stats.transform, new Vector2(1, 1));
-            Picture("hud_coin", new Vector2(1, 1), new Vector2(-700, -54), new Vector2(60, 60), stats.transform);
+            Picture("ui_coin", new Vector2(1, 1), new Vector2(-700, -54), new Vector2(64, 64), stats.transform);
             coinText = Label(46, TextAnchor.UpperLeft, new Vector2(1, 1), new Vector2(-540, -24), new Vector2(120, 70), stats.transform, new Vector2(1, 1));
-            Picture("hud_heart", new Vector2(1, 1), new Vector2(-970, -54), new Vector2(60, 60), stats.transform);
+            Picture("ui_heart", new Vector2(1, 1), new Vector2(-970, -54), new Vector2(64, 64), stats.transform);
             lifeText = Label(46, TextAnchor.UpperLeft, new Vector2(1, 1), new Vector2(-810, -24), new Vector2(120, 70), stats.transform, new Vector2(1, 1));
 
-            for (int i = 0; i < 3; i++) starIcons[i] = Picture("star", new Vector2(1, 1), new Vector2(-1050 - i * 62, -54), new Vector2(56, 56), stats.transform);
+            for (int i = 0; i < 3; i++) starIcons[i] = Picture("ui_star", new Vector2(1, 1), new Vector2(-1050 - i * 62, -54), new Vector2(58, 58), stats.transform);
             string[] forms = { "hero_s_stand", "hero_b_stand", "sevivon", "sevivon_frost" };
             for (int i = 0; i < 4; i++) powerIcons[i] = Picture(forms[i], new Vector2(0, 1), new Vector2(170 + i * 74, -58), new Vector2(64, 64), stats.transform);
             shieldIcon = Picture("bubble", new Vector2(0, 1), new Vector2(170 + 4 * 74 + 16, -58), new Vector2(60, 60), stats.transform);
@@ -757,7 +801,11 @@ namespace Kfitsa
             timerText = Label(70, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(0, -130), new Vector2(400, 90), stats.transform);
             clockText = Label(36, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(-40, -96), new Vector2(400, 50), stats.transform, new Vector2(1, 1));
 
-            hintText = Label(34, TextAnchor.LowerCenter, new Vector2(.5f, 0), new Vector2(0, 36), new Vector2(1800, 60), stats.transform, new Vector2(.5f, 0));
+            // v2.10: the tips sit in the painted speech box, in dark ink
+            hintBox = Look.Piece("ui_dialog", stats.transform, new Vector2(.5f, 0), new Vector2(0, 10), new Vector2(600, 112));
+            hintBox.rectTransform.pivot = new Vector2(.5f, 0); hintBox.gameObject.SetActive(false);
+            hintText = Label(34, TextAnchor.LowerCenter, new Vector2(.5f, 0), new Vector2(0, 62), new Vector2(1800, 60), stats.transform, new Vector2(.5f, 0));
+            hintText.color = Look.Ink; hintText.GetComponent<Outline>().effectColor = new Color(1, .98f, .92f, .5f);
 
             bossBar = new GameObject("BossBar", typeof(RectTransform));
             bossBar.transform.SetParent(stats.transform, false);
@@ -770,6 +818,8 @@ namespace Kfitsa
             Stretch(bossFill.rectTransform); bossFill.rectTransform.pivot = new Vector2(1, .5f);
             bossName = Label(34, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(0, 44), new Vector2(800, 50), bossBar.transform, new Vector2(.5f, .5f));
 
+            bannerBox = Look.Piece("ui_panel", canvas, new Vector2(.5f, .5f), new Vector2(0, 80), new Vector2(800, 300));
+            bannerBox.color = Look.BoardTint; bannerBox.gameObject.SetActive(false);
             bannerText = Label(76, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(0, 80), new Vector2(1700, 400), canvas, new Vector2(.5f, .5f));
             // v2.5: a boss's name in its entrance, large across the screen, with a line under it
             bossTitle = Label(150, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(0, 230), new Vector2(1900, 220), canvas, new Vector2(.5f, .5f));
@@ -781,7 +831,7 @@ namespace Kfitsa
             toast.transform.SetParent(canvas, false);
             var tr = (RectTransform)toast.transform; tr.anchorMin = tr.anchorMax = new Vector2(.5f, 1); tr.pivot = new Vector2(.5f, 1);
             tr.sizeDelta = new Vector2(760, 120); tr.anchoredPosition = new Vector2(0, -210);
-            var tbg = toast.GetComponent<Image>(); tbg.color = new Color(.08f, .1f, .18f, .92f); tbg.raycastTarget = false;
+            var tbg = toast.GetComponent<Image>(); Look.Set(tbg, "ui_panel", 120); tbg.color = Look.BoardTint; tbg.raycastTarget = false;
             toastIcon = Picture("star", new Vector2(1, .5f), new Vector2(-70, 0), new Vector2(84, 84), toast.transform);
             toastText = Label(36, TextAnchor.MiddleRight, new Vector2(1, .5f), new Vector2(-130, 0), new Vector2(600, 110), toast.transform, new Vector2(1, .5f));
             toast.SetActive(false);
@@ -841,7 +891,7 @@ namespace Kfitsa
 
         public void Stars(int bits, int count)
         {
-            for (int i = 0; i < 3; i++) starIcons[i].color = (bits >> i & 1) != 0 ? Color.white : new Color(.12f, .14f, .22f, .55f);
+            for (int i = 0; i < 3; i++) starIcons[i].sprite = Art.Center((bits >> i & 1) != 0 ? "ui_star" : "ui_star_empty");
         }
 
         /// The steps of the power ladder, with the current one lit.
@@ -874,10 +924,10 @@ namespace Kfitsa
         public void SafeInFront(bool on) { if (on) safe.SetAsLastSibling(); else safe.SetAsFirstSibling(); }
 
         public void Show(bool on) { stats.SetActive(on); if (!on) { Banner(""); Fade(0); Hint(0, ""); BossTitle(null, null, 0); } }
-        public void Hint(float seconds, string text) { hintT = seconds; hintText.text = seconds > 0 ? text : ""; }
+        public void Hint(float seconds, string text) { hintT = seconds; hintText.text = seconds > 0 ? text : ""; HintBox(); }
         public void Tick()
         {
-            FitScreen(); if (hintT > 0 && (hintT -= Time.unscaledDeltaTime) <= 0) hintText.text = "";
+            FitScreen(); if (hintT > 0 && (hintT -= Time.unscaledDeltaTime) <= 0) { hintText.text = ""; HintBox(); }
             if (toastT > 0 && (toastT -= Time.unscaledDeltaTime) <= 0) toast.SetActive(false);
         }
 
@@ -894,7 +944,23 @@ namespace Kfitsa
         /// The level clock under the score; a negative time hides it.
         public void Clock(float seconds) => clockText.text = seconds < 0 ? "" : Rtl.V("זמן " + TimeText(seconds));
         public static string TimeText(float s) => string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}:{1:00.0}", (int)(s / 60), s % 60);
-        public void Banner(string s) { bannerText.text = s; bannerText.transform.SetAsLastSibling(); }
+        public void Banner(string s)
+        {
+            bannerText.text = s;
+            bannerBox.gameObject.SetActive(!string.IsNullOrEmpty(s));
+            bannerBox.transform.SetAsLastSibling(); bannerText.transform.SetAsLastSibling();
+            if (string.IsNullOrEmpty(s)) return;
+            bannerBox.rectTransform.sizeDelta = new Vector2(bannerText.preferredWidth + 150, bannerText.preferredHeight + 90);
+        }
+        Image hintBox, bannerBox;
+        public bool HintBoxShown => hintBox.gameObject.activeSelf;
+
+        void HintBox()
+        {
+            bool on = !string.IsNullOrEmpty(hintText.text);
+            hintBox.gameObject.SetActive(on);
+            if (on) hintBox.rectTransform.sizeDelta = new Vector2(hintText.preferredWidth + 130, 116);
+        }
         public void Fade(float a) { fade.color = new Color(0, 0, 0, a); fade.transform.SetAsLastSibling(); }
 
         public void Stats(int score, int coins, int lives)

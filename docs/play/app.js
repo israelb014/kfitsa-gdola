@@ -153,8 +153,8 @@ const Hud = {
           <div class="hud-score" id="h-score"></div>
           <div class="hud-clock" id="h-clock"></div>
         </div>
-        <div class="hud-chip"><img src="art/hud_coin.png" alt=""><span id="h-coins"></span></div>
-        <div class="hud-chip"><img src="art/hud_heart.png" alt=""><span id="h-lives"></span></div>
+        <div class="hud-chip"><img src="art/ui_coin.png" alt=""><span id="h-coins"></span></div>
+        <div class="hud-chip"><img src="art/ui_heart.png" alt=""><span id="h-lives"></span></div>
         <div class="hud-stars" id="h-stars"></div>
         <div class="hud-spacer"></div>
         <div class="hud-power" id="h-power"></div>
@@ -179,7 +179,7 @@ const Hud = {
   Stars(bits, count) {
     const k = bits + '/' + count;
     if (this.last.stars === k) return; this.last.stars = k;
-    $('#h-stars').innerHTML = Array.from({ length: count }, (_, i) => `<span class="${(bits >> i & 1) ? 'got' : ''}">${ICON.star}</span>`).join('');
+    $('#h-stars').innerHTML = Array.from({ length: count }, (_, i) => `<img src="art/${(bits >> i & 1) ? 'ui_star' : 'ui_star_empty'}.png" alt="">`).join('');
   },
   Power(p) { document.querySelectorAll('#h-power img[data-i]').forEach(im => im.classList.toggle('on', +im.dataset.i === p)); },
   Shield(on) { if (this.last.shield !== on) { this.last.shield = on; $('#h-shield').classList.toggle('on', on); } },
@@ -244,7 +244,7 @@ const App = {
     if (extra) for (const line of extra) card.appendChild(typeof line === 'string' ? el('p', '', line) : line);
     const list = el('div', 'menu');
     const btns = items.map((it, i) => {
-      const b = el('button', 'mi' + (it.cls ? ' ' + it.cls : ''), it.html || it.label);
+      const b = el('button', 'mi' + (it.cls ? ' ' + it.cls : '') + (it.label === 'חזרה' ? ' back' : ''), it.html || it.label);
       b.addEventListener('click', () => { Sound.init(); Sound.resume(); Sound.Play('select'); it.act(); });
       b.addEventListener('pointerenter', () => this.focus(i));
       list.appendChild(b);
@@ -275,8 +275,19 @@ const App = {
     items.push({ label: 'שיאים', act: () => this.Scores(() => this.Title()) });
     items.push({ label: 'הגדרות', act: () => this.Settings(() => this.Title()) });
     items.push({ label: 'קרדיטים', act: () => this.Credits() });
-    const name = el('div', 'hero-name', HERO_NAME);
-    this.Menu('קפיצה גדולה', items, null, [name], { hero: 'hero_b_cheer1', cls: 'title' });
+    this.Menu(null, items, null, null, { cls: 'title' });
+    // v2.10: the logo drawn in code, and the hero on the grassy ledge of the painted landscape
+    const s = $('#screen');
+    s.appendChild(el('h1', 'logo', 'קפיצה גדולה'));
+    const hero = el('div', 'title-hero', '<img src="art/hero_b_cheer1.png" alt=""><div class="hero-name">' + HERO_NAME + '</div>');
+    s.appendChild(hero);
+    this.placeTitleHero();
+  },
+  // The ledge sits at (215, 640) of the 1344x756 picture, which covers the screen
+  placeTitleHero() {
+    const h = document.querySelector('.title-hero'); if (!h) return;
+    const k = Math.max(innerWidth / 1344, innerHeight / 756), x0 = (innerWidth - 1344 * k) / 2, y0 = (innerHeight - 756 * k) / 2;
+    h.style.left = Math.max(x0 + 215 * k, innerHeight * .16) + 'px'; h.style.top = (y0 + 646 * k) + 'px';
   },
   Difficulty(wipe) {
     const start = lvl => {
@@ -455,49 +466,74 @@ const App = {
     if (best < 0 || bd > Math.max(R.w * .05, 34 * dpr)) return;
     if (best === this.mapCursor && !this.walk) this.mapPlay(); else this.mapMove(best);
   },
+  // v2.10: the map's look. Same stops, path and logic; each world stands on its own painted sky, blending into the next.
+  mapPatches(P, pos, W, H) {
+    const key = W + 'x' + H;
+    if (this._patches && this._patches.key === key) return this._patches.cv;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const story = P.filter(p => !p.bonus), worlds = [...new Set(story.map(p => LEVELS[p.i].world))], B = W * .07;
+    worlds.forEach((w, k) => {
+      const st = story.filter(p => LEVELS[p.i].world === w), first = pos(st[0])[0], last = pos(st[st.length - 1])[0];
+      const prev = k > 0 ? story.filter(p => LEVELS[p.i].world === worlds[k - 1]).slice(-1)[0] : null;
+      const next = k < worlds.length - 1 ? story.find(p => LEVELS[p.i].world === worlds[k + 1]) : null;
+      const x0 = prev ? (pos(prev)[0] + first) / 2 - B / 2 : 0, x1 = next ? (last + pos(next)[0]) / 2 + B / 2 : W;
+      const im = Art.get('bg_' + LEVELS[st[0].i].sky); if (!im || !im.width) return;
+      const bw = Math.ceil(x1 - x0), sc = Math.max(bw / im.width, H / im.height), sw = bw / sc, sh = H / sc;
+      const t = document.createElement('canvas'); t.width = bw; t.height = H;
+      const tc = t.getContext('2d');
+      tc.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, 0, 0, bw, H);
+      if (prev) {
+        tc.globalCompositeOperation = 'destination-in';
+        const g = tc.createLinearGradient(0, 0, B, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+        tc.fillStyle = g; tc.fillRect(0, 0, bw, H);
+      }
+      c.drawImage(t, x0, 0);
+    });
+    this._patches = { key, cv };
+    return cv;
+  },
   drawMap(dt) {
-    const ctx = View.ctx, W = View.W, H = View.H, R = this.mapRect(), s = this.save;
-    const bg = Art.get('bg_hills');
-    const sz = Math.max(W, H);
-    ctx.drawImage(bg, (W - sz) / 2, (H - sz) / 2, sz, sz);
-    ctx.fillStyle = 'rgba(10,20,50,.18)'; ctx.fillRect(0, 0, W, H);
+    const ctx = View.ctx, W = View.W, H = View.H, R = this.mapRect(), s = this.save, now = performance.now() / 1000;
     const P = this.stops(), pos = p => [R.x + p.x * R.w, R.y + p.y * R.h];
     const u = Math.max(R.w / 100, 8.5 * View.dpr);
-    // path
-    const story = P.filter(p => !p.bonus);
-    const pathTo = (n) => {
-      ctx.beginPath();
-      story.slice(0, n + 1).forEach((p, k) => { const [x, y] = pos(p); if (k === 0) ctx.moveTo(x, y); else { const [px, py] = pos(story[k - 1]); ctx.quadraticCurveTo(px + (x - px) * .5, py, x, y); } });
-    };
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    pathTo(STORY - 1); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = u * 1.6; ctx.setLineDash([u * .2, u * 1.8]); ctx.stroke(); ctx.setLineDash([]);
-    pathTo(s.unlocked); ctx.strokeStyle = '#f6d36b'; ctx.lineWidth = u * 1.1; ctx.stroke();
+    ctx.drawImage(this.mapPatches(P, pos, W, H), 0, 0);
+    const img = n => Art.get(n), draw = (n, x, y, w, h, a) => { const im = img(n); if (!im || !im.width) return; if (a != null) ctx.globalAlpha = a; ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.globalAlpha = 1; };
+    // the path: stepping stones along the same curve, lit as far as it is open
+    const story = P.filter(p => !p.bonus), step = u * 2.7;
+    for (let k = 1; k < story.length; k++) {
+      const [ax, ay] = pos(story[k - 1]), [bx, by] = pos(story[k]), cx = ax + (bx - ax) * .5, cy = ay;
+      let len = 0, px = ax, py = ay; const pts = [];
+      for (let q = 1; q <= 40; q++) { const t = q / 40, x = (1 - t) * (1 - t) * ax + 2 * (1 - t) * t * cx + t * t * bx, y = (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * cy + t * t * by; len += Math.hypot(x - px, y - py); px = x; py = y; pts.push([x, y, len]); }
+      const lit = k <= s.unlocked;
+      for (let d = step; d < len - step * .6; d += step) {
+        if (d < u * 3.4 || d > len - u * 3.4) continue;      // room around each stop
+        const p = pts.find(q => q[2] >= d);
+        draw('ui_path_dot', p[0], p[1] + u * .6, u * 2.5, u * 1.75, lit ? 1 : .45);
+      }
+    }
     for (const p of P.filter(p => p.bonus)) {
       if (!this.bonusOpen(p.i)) continue;
       const [x, y] = pos(p), [px, py] = pos(P[LEVELS[p.i].after]);
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.strokeStyle = 'rgba(246,211,107,.7)'; ctx.lineWidth = u * .6; ctx.setLineDash([u * .6, u * .9]); ctx.stroke(); ctx.setLineDash([]);
+      for (let k = 1; k <= 3; k++) draw('ui_path_dot', px + (x - px) * k / 4, py + (y - py) * k / 4, u * 2, u * 1.4, .95);
     }
-    // stops
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const starImg = Art.get('star');
+    // the stops: painted stones; a ring around the chosen one, a flag on the finished ones, stars under each
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     for (const p of P) {
       const d = LEVELS[p.i], open = this.open(p.i);
       if (p.bonus && !open) continue;
       const [x, y] = pos(p);
-      const r = u * (d.boss ? 3.1 : p.bonus ? 2.1 : 2.6);
-      ctx.beginPath(); ctx.arc(x, y + r * .18, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = !open ? '#6b7280' : d.boss ? '#e0525a' : p.bonus ? '#8b5cf6' : (s.best[p.i] ? '#3fb36b' : '#f2b233');
-      ctx.fill(); ctx.lineWidth = u * .45; ctx.strokeStyle = p.i === this.mapCursor ? '#fff' : 'rgba(255,255,255,.55)'; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = `800 ${r * .9}px Rubik, sans-serif`;
-      ctx.fillText(p.bonus ? '★' : d.boss ? '!' : d.world + '-' + d.stage, x, y + r * .05);
+      const w = u * (d.boss ? 8.4 : p.bonus ? 5.6 : 7.4), h = w * 175 / 210;
+      if (p.i === this.mapCursor) { const beat = Math.sin(now * 4), rs = w * 1.22 * (1 + .06 * beat); draw('ui_select_ring', x, y + h * .02, rs, rs, .75 + .25 * beat); }
+      draw(!open ? 'ui_node_locked' : d.boss ? 'ui_node_boss' : 'ui_node', x, y + h * .12, w, h);
+      if (p.bonus) draw('block_strong_coin', x, y - h * .12, w * .34, w * .34);
+      if (open && (s.best[p.i] || 0) > 0 && !d.boss && !p.bonus) draw('ui_flag', x - w * .36, y - h * .3, u * 2.6, u * 2.8);
+      const label = p.bonus ? 'בונוס' : d.boss ? 'בוס' : d.world + '-' + d.stage, fs = u * (p.bonus ? 1.7 : 2.1);
+      ctx.font = `900 ${fs}px Rubik, sans-serif`; ctx.lineWidth = fs * .22; ctx.strokeStyle = '#0d1630'; ctx.fillStyle = '#fff';
+      ctx.strokeText(label, x, y + h * .62); ctx.fillText(label, x, y + h * .62);
       if (open) {
-        const got = s.stars[p.i] || 0, ss = u * 1.6;
-        for (let k = 0; k < 3; k++) {
-          ctx.globalAlpha = (got >> k & 1) ? 1 : .28;
-          ctx.drawImage(starImg, x + (k - 1) * ss * 1.05 - ss / 2, y + r + u * .5, ss, ss);
-        }
-        ctx.globalAlpha = 1;
+        const got = s.stars[p.i] || 0, ss = u * (p.bonus ? 1.7 : 2.1);
+        for (let k = 0; k < 3; k++) draw((got >> k & 1) ? 'ui_star' : 'ui_star_empty', x + (k - 1) * ss * 1.05, y + h * .62 + fs * .6 + ss * .55 + (k === 1 ? ss * .12 : 0), ss, ss);
       }
     }
     // the hero, walking to the stop
@@ -536,7 +572,7 @@ const App = {
       View.ctx.imageSmoothingEnabled = true;
       if (this.game.grid) this.game.SetCamBounds();
     };
-    addEventListener('resize', resize); resize();
+    addEventListener('resize', () => { resize(); this.placeTitleHero(); }); resize();
     cv.addEventListener('click', e => this.mapClick(e.clientX, e.clientY));
     document.addEventListener('visibilitychange', () => { if (document.hidden) { this.Pause(); if (Sound.music) Sound.music.pause(); } else if (Sound.music && Sound.musicName) Sound.music.play().catch(() => {}); });
     const bar = $('#loadbar');
@@ -570,13 +606,15 @@ const App = {
     };
     requestAnimationFrame(frame);
   },
+  // v2.10: the painted title landscape behind every menu, covering the screen; dimmed a little except on the title screen
   drawBackdrop() {
     const ctx = View.ctx, W = View.W, H = View.H;
-    const bg = Art.get('bg_hills');
+    const bg = Art.get('title_bg');
     if (!bg || !bg.width) { ctx.fillStyle = '#7ec8f0'; ctx.fillRect(0, 0, W, H); return; }
-    const sz = Math.max(W, H), off = (performance.now() / 60) % sz;
-    ctx.drawImage(bg, -off, (H - sz) / 2, sz, sz); ctx.drawImage(bg, sz - off, (H - sz) / 2, sz, sz);
-    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(8,16,40,.15)'); g.addColorStop(1, 'rgba(8,16,40,.55)');
+    const k = Math.max(W / bg.width, H / bg.height);
+    ctx.drawImage(bg, (W - bg.width * k) / 2, (H - bg.height * k) / 2, bg.width * k, bg.height * k);
+    if (this.screen === 'title') return;
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(8,16,40,.12)'); g.addColorStop(1, 'rgba(8,16,40,.42)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   },
 };
