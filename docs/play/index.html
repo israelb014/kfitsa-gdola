@@ -63,7 +63,7 @@ canvas#cv { position: fixed; inset: 0; width: 100vw; height: 100vh; display: blo
 .screen.title .card { margin-top: clamp(120px, 24vh, 230px); width: min(470px, 80vw); padding-top: 26px; }
 .logo { position: absolute; top: max(-2vh, -10px); left: 50%; transform: translateX(-50%); margin: 0; white-space: nowrap; font-size: clamp(52px, 11vh, 120px); font-weight: 900; line-height: 1.2; padding: .28em .2em .12em;
   background: linear-gradient(180deg, #fff06b 10%, #ffc21f 50%, #ff8418 92%); -webkit-background-clip: text; background-clip: text; color: transparent;
-  -webkit-text-stroke: .045em #3d1f0e; filter: drop-shadow(.03em .03em 0 #3d1f0e) drop-shadow(-.03em -.03em 0 #3d1f0e) drop-shadow(.03em -.03em 0 #3d1f0e) drop-shadow(-.03em .03em 0 #3d1f0e) drop-shadow(0 .06em 0 #3d1f0e) drop-shadow(0 .14em .12em rgba(20,8,24,.45)); animation: logo .8s cubic-bezier(.2,1.7,.45,1) both; }
+  filter: drop-shadow(.035em 0 0 #3d1f0e) drop-shadow(-.035em 0 0 #3d1f0e) drop-shadow(0 .035em 0 #3d1f0e) drop-shadow(0 -.035em 0 #3d1f0e) drop-shadow(0 .06em 0 #3d1f0e) drop-shadow(0 .14em .12em rgba(20,8,24,.45)); animation: logo .8s cubic-bezier(.2,1.7,.45,1) both; }
 @keyframes logo { from { transform: translateX(-50%) translateY(-40%) scale(.4); opacity: 0; } }
 .title-hero { position: absolute; z-index: 1; text-align: center; transform: translate(-50%, -100%); pointer-events: none; }
 .title-hero img { height: clamp(110px, 30vh, 300px); filter: drop-shadow(0 8px 10px rgba(0,0,0,.35)); animation: bob 2.2s ease-in-out infinite; }
