@@ -347,7 +347,7 @@ namespace Kfitsa
             };
             if (save.unlocked > 0) list.Insert(1, Item("משחק חדש", () => ShowDifficulty(true)));
             bool touch = TouchUi.Available;
-            Menu("קפיצה גדולה", list, null, touch ? 196 : 176, .0f, true, null, touch ? 92 : 70);
+            Menu("קפיצה גדולה", list, null, touch ? 90 : 176, .0f, true, null, touch ? 84 : 70);
             TitleLook();
         }
 
