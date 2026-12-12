@@ -138,8 +138,8 @@ namespace Kfitsa.EditorTools
         {
             var id = NamedBuildTarget.Android;
             PlayerSettings.SetApplicationIdentifier(id, "com.ibfix.kfitsagdola");
-            PlayerSettings.bundleVersion = "2.9.0";
-            PlayerSettings.Android.bundleVersionCode = 21;
+            PlayerSettings.bundleVersion = "2.10.0";
+            PlayerSettings.Android.bundleVersionCode = 22;
             PlayerSettings.SetScriptingBackend(id, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetManagedStrippingLevel(id, ManagedStrippingLevel.Minimal);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -207,7 +207,7 @@ namespace Kfitsa.EditorTools
         {
             try { if (!skipCheck) { Validate(); AudioBefore(); } }
             catch (BuildFailedException e) { Debug.LogError(e.Message); EditorApplication.Exit(1); return; }
-            PlayerSettings.bundleVersion = "2.9.0";
+            PlayerSettings.bundleVersion = "2.10.0";
             var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, locationPathName = path, target = target, options = BuildOptions.None });
             Debug.Log("BUILD " + r.summary.result + " size=" + r.summary.totalSize);
             if (r.summary.result != BuildResult.Succeeded) { EditorApplication.Exit(1); return; }

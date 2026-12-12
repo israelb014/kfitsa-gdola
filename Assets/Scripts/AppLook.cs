@@ -166,14 +166,12 @@ namespace Kfitsa
             t.text = Rtl.V("קפיצה גדולה");
             var g = o.AddComponent<TextGradient>(); g.top = new Color(1, .93f, .42f); g.bottom = new Color(1, .52f, .12f);
             var ink = new Color(.24f, .12f, .06f, 1);
-            foreach (var d in new[] { new Vector2(7, -7), new Vector2(-7, 7), new Vector2(5, 5), new Vector2(-5, -5) })
+            // Two outlines make a thick round edge; each multiplies the letters' mesh by 5, so no more than that
+            foreach (var d in new[] { new Vector2(7, -7), new Vector2(5, 5) })
             {
                 var ol = o.AddComponent<Outline>(); ol.effectColor = ink; ol.effectDistance = d; ol.useGraphicAlpha = true;
             }
-            foreach (var (d, a) in new[] { (new Vector2(6, -12), .28f), (new Vector2(10, -18), .16f), (new Vector2(14, -24), .08f) })
-            {
-                var sh = o.AddComponent<Shadow>(); sh.effectColor = new Color(.1f, .05f, .12f, a); sh.effectDistance = d;
-            }
+            var sh = o.AddComponent<Shadow>(); sh.effectColor = new Color(.1f, .05f, .12f, .38f); sh.effectDistance = new Vector2(8, -14);
             var r = t.rectTransform; r.anchorMin = r.anchorMax = new Vector2(.5f, .5f); r.anchoredPosition = at; r.sizeDelta = new Vector2(1600, 240);
             screenObjects.Add(o);
             logo = t; logoT = 0;

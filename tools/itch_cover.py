@@ -9,7 +9,8 @@ W, H = 630, 500
 def art(n, k=1.0):
     im = Image.open(A/f'{n}.png').convert('RGBA')
     return im.resize((int(im.width*k), int(im.height*k)), Image.LANCZOS)
-c = Image.open(A/'bg_hills.png').convert('RGBA').resize((W, W)).crop((0, W - H, W, W))
+t = Image.open(A/'title_bg.png').convert('RGBA'); k = H/t.height*1.0; t = t.resize((int(t.width*k), H), Image.LANCZOS)
+c = t.crop(((t.width - W)//2, 0, (t.width - W)//2 + W, H))
 T = 54
 for x in range(0, W, T):
     c.alpha_composite(art('t_grass_block_top', T/72), (x, H - 2*T)); c.alpha_composite(art('t_grass_block_center', T/72), (x, H - T))
